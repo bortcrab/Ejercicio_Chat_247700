@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat WebSockets</title>
+
+    <style>
+        body {
+            margin: 0;
+            padding-bottom: 3rem;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        #form {
+            background: rgba(0, 0, 0, 0.15);
+            padding: 0.25rem;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            display: flex;
+            height: 3rem;
+            box-sizing: border-box;
+            backdrop-filter: blur(10px);
+        }
+
+        #input {
+            border: none;
+            padding: 0 1rem;
+            flex-grow: 1;
+            border-radius: 2rem;
+            margin: 0.25rem;
+        }
+
+        #input:focus {
+            outline: none;
+        }
+
+        #form>button {
+            background: #333;
+            border: none;
+            padding: 0 1rem;
+            margin: 0.25rem;
+            border-radius: 3px;
+            outline: none;
+            color: #fff;
+        }
+
+        #messages {
+            list-style-type: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        #messages>li {
+            padding: 0.5rem 1rem;
+        }
+
+        #messages>li:nth-child(odd) {
+            background: #efefef;
+        }
+
+        .message {
+            padding: 0.5rem 1rem;
+        }
+
+        .system {
+            font-size: 0.85rem;
+            color: #555;
+            padding: 0.5rem 1rem;
+            background: #ffeccc;
+            list-style-type: none;
+        }
+
+        .reactions {
+            display: inline-block;
+            margin-left: 0.5rem;
+            font-size: 1.1rem;
+        }
+
+        #menuReactions {
+            position: absolute;
+            background: white;
+            border: 1px solid #ccc;
+            padding: 5px;
+            display: none;
+            gap: 5px;
+            border-radius: 5px;
+            box-shadow: 2px 2px 5px rgba(0, 0, 0, 0.2);
+            z-index: 1000;
+        }
+
+        #menuReactions span {
+            cursor: pointer;
+            font-size: 20px;
+        }
+    </style>
+</head>
+
+<body>
+    <ul id="messages"></ul>
+
+    <div id="menuReactions"></div>
+
+    <form action="" id="form">
+        <input type="text" id="input" autocomplete="off" placeholder="Escribe un mensaje...">
+        <button>Send</button>
+    </form>
+
+
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script>
+        const socket = io();
+
+        const form = document.getElementById('form');
+        const messages = document.getElementById("messages");
+        const input = document.getElementById("input");
+        const menuReactions = document.getElementById("menuReactions");
+
+        let user = localStorage.getItem("user");
+        // Se pide el nombre del usuario y lo guardamos en el almacenamiento local
+        if (!user) {
+            user = prompt("Ingresa tu nombre:");
+            // Si el usuario decide ser anónimo
+            if (!user) {
+                user = 'Anónimo';
+            }
+            localStorage.setItem("user", user);
+        }
+        // Enviar el nombre al servidor
+        socket.emit("set user", user);
+
+
+        // Mostrar conexión de otros usuarios
+        socket.on("user connected", (data) => {
+            mensajeDelSistema(data.user + " se conectó.");
+        });
+
+        // Mostrar desconexión de otros usuarios
+        socket.on("user disconnected", (data) => {
+            mensajeDelSistema(data.user + " se desconectó.");
+        });
+
+        // Mostrar un mensaje normal
+        socket.on("chat message", (msg) => {
+            const li = document.createElement("li");
+            li.classList.add("message");
+            li.id = msg.id;
+            li.textContent = msg.user + ": " + msg.text;
+
+            // Al hacer clic derecho, abrimos el menú de reacciones
+            li.oncontextmenu = (e) => {
+                e.preventDefault();
+                mostrarMenuReacciones(e.pageX, e.pageY, msg.id);
+            };
+
+            messages.appendChild(li);
+            messages.scrollTop = messages.scrollHeight;
+        });
+
+        // Mostrar reacción en un mensaje
+        socket.on("reaction", (data) => {
+            // Buscamos el elemento por su ID
+            const msgEl = document.getElementById(data.messageId);
+            if (!msgEl) return;
+
+            let reactEl = msgEl.querySelector(".reactions");
+            if (!reactEl) {
+                reactEl = document.createElement("span");
+                reactEl.classList.add("reactions");
+                msgEl.appendChild(reactEl);
+            }
+            // Agregamos el emoji al contenido existente
+            reactEl.textContent += " " + data.emoji;
+        });
+
+        // Enviar un mensaje
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            const text = input.value.trim();
+            if (text === "") return;
+
+            socket.emit("chat message", {
+                id: crypto.randomUUID(), // Le ponemos un ID al mensaje jeje
+                user,
+                text
+            });
+
+            input.value = "";
+        });
+
+        // Función para mostrar el menú flotante de reacciones
+        function mostrarMenuReacciones(x, y, messageId) {
+            menuReactions.style.left = x + "px";
+            menuReactions.style.top = y + "px";
+            menuReactions.style.display = "flex";
+            menuReactions.innerHTML = "";
+
+            const emojis = ["👍", "❤️", "😂", "🔥", "😮"];
+
+            emojis.forEach((e) => {
+                const span = document.createElement("span");
+                span.textContent = e;
+                span.onclick = () => {
+                    socket.emit("reaction", {
+                        messageId,
+                        emoji: e,
+                        user
+                    });
+                    menuReactions.style.display = "none";
+                };
+                menuReactions.appendChild(span);
+            });
+        }
+
+        // Mensaje de sistema
+        function mensajeDelSistema(text) {
+            const li = document.createElement("li");
+            li.classList.add("system");
+            li.textContent = text;
+            messages.appendChild(li);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        // Ocultamos el menú si el usuario hace clic en otra parte
+        document.body.onclick = (e) => {
+            // Si el clic no fue dentro del menú de reacciones y el menú está visible
+            if (!menuReactions.contains(e.target) && menuReactions.style.display === "flex") {
+                menuReactions.style.display = "none";
+            }
+        };
+
+        // Prevenimos que el clic derecho en el documento oculte el menú
+        document.body.oncontextmenu = (e) => {
+            // No hacer nada si el clic fue en un mensaje (esto se maneja en el listener del mensaje)
+            if (!e.target.closest('.message')) {
+                menuReactions.style.display = "none";
+            }
+        };
+
+    </script>
+</body>
+
+</html>
